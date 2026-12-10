@@ -1,24 +1,35 @@
+from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Resolves .env in the current file's directory, parent (backend/), or project root (RepoFlag/)
+_BASE_DIR = Path(__file__).resolve().parent
+_ENV_CANDIDATES = [
+    _BASE_DIR / ".env",
+    _BASE_DIR.parent / ".env",
+    _BASE_DIR.parent.parent / ".env",
+]
+_ENV_FILE = next((str(p) for p in _ENV_CANDIDATES if p.is_file()), ".env")
 
 
 class Settings(BaseSettings):
     # App Settings
     PROJECT_NAME: str = "RepoFlag"
 
-    # External APIs (Removed OpenAI, strictly using Google GenAI now)
-    GOOGLE_API_KEY: str | None = None
+    # External APIs (loaded from .env)
+    GOOGLE_API_KEY: str
 
-    # Database (Keeping repoflag.db so you don't lose your existing scanned data,
-    # but you can change this to sqlite:///repoflag.db if you want a fresh start!)
+    # Database
     DATABASE_URL: str = "sqlite:///repoflag.db"
 
-    # Future Auth (Phase 2)
-    SECRET_KEY: str = "change_this_in_production"
+    # Auth (loaded from .env)
+    SECRET_KEY: str = "random key"
     ALGORITHM: str = "HS256"
 
-    # This tells Pydantic to read from your .env file
     model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", extra="ignore")
+        env_file=_ENV_FILE,
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
 
 
 # Create a global instance to import across the app

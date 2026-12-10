@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session
 from datetime import datetime
 import time
 
-from app.models import Scan, ScanStatus, Finding
 from app.risk_engine.scoring import calculate_risk_score
 from app.scanners.bandit import run_bandit
 from app.scanners.gitleaks import run_gitleaks           # <-- Import Gitleaks
@@ -108,7 +107,8 @@ def execute_scan_pipeline(scan_id: int, repo_url: str, db: Session):
                 severity=f.severity,
                 file_path=f.file_path,
                 line_number=f.line_number,
-                description=f.description
+                description=f.description,
+                raw_data=f.raw_data
             )
             db.add(db_finding)
             db_findings_list.append(db_finding)

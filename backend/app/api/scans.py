@@ -7,25 +7,31 @@ from app.services.scan_service import execute_scan_pipeline  # Import the new se
 from app.models import File
 from fastapi.responses import FileResponse
 from app.reports.pdf_generator import generate_scan_pdf
+from app.api.auth import get_current_user
+from app.models.user import User
 
 router = APIRouter(prefix="/api/scans", tags=["Scans"])
 
 
-@router.post("/{repository_id}")
-def trigger_scan(repository_id: int, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
-    repo = db.query(Repository).filter(Repository.id == repository_id).first()
+@router.post("/trigger/{repo_id}")
+def trigger_scan(
+    repo_id: int,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    repo = db.query(Repository).filter(Repository.id == repo_id).first()
     if not repo:
         raise HTTPException(status_code=404, detail="Repository not found")
 
-    scan = Scan(repository_id=repo.id, status=ScanStatus.PENDING)
+    scan = Scan(repository_id=repo.id, status="PENDING")
     db.add(scan)
     db.commit()
     db.refresh(scan)
 
-    # Call the actual Git clone pipeline
     background_tasks.add_task(execute_scan_pipeline, scan.id, repo.url, db)
 
-    return {"message": "Scan triggered successfully", "scan_id": scan.id}
+    return {"scan_id": scan.id, "repository_id": repo.id, "status": scan.status}
 
 
 @router.get("/{scan_id}")
@@ -90,7 +96,11 @@ def get_scan_findings(
 
 
 @router.get("/{scan_id}/heatmap")
-def get_risk_heatmap(scan_id: int, db: Session = Depends(get_db)):
+def get_risk_heatmap(
+    scan_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)  # <-- Locks the endpoint
+):
     """
     Returns files sorted by their calculated risk score to generate the UI Heatmap.
     """
@@ -118,7 +128,11 @@ def get_risk_heatmap(scan_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/{scan_id}/report/download")
-def download_scan_report(scan_id: int, db: Session = Depends(get_db)):
+def download_scan_report(
+    scan_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)  # <-- Locks the endpoint
+):
     """
     Generates and downloads a PDF security report for the scan.
     """
@@ -136,3 +150,28 @@ def download_scan_report(scan_id: int, db: Session = Depends(get_db)):
     except Exception as e:
         raise HTTPException(
             status_code=500, detail=f"Failed to generate PDF: {str(e)}")
+
+
+@router.get("/{scan_id}/findings")
+def list_scan_findings(
+    scan_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    scan = db.query(Scan).filter(Scan.id == scan_id).first()
+    if not scan:
+        raise HTTPException(status_code=404, detail="Scan not found")
+
+    findings = db.query(Finding).filter(Finding.scan_id == scan_id).all()
+    return [
+        {
+            "id": f.id,
+            "scan_id": f.scan_id,
+            "scanner_name": f.scanner_name,
+            "severity": f.severity,
+            "file_path": f.file_path,
+            "line_number": f.line_number,
+            "description": f.description,
+        }
+        for f in findings
+    ]

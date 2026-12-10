@@ -1,40 +1,37 @@
-import os
-from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_core.prompts import ChatPromptTemplate
+import time
+from google import genai
+from google.genai import types
 from app.core.config import settings
 
 
 def generate_finding_explanation(finding_desc: str, severity: str, filepath: str) -> str:
-    """
-    Uses Google Gemini to explain a security vulnerability and suggest a fix.
-    """
-    # Check for the Google API key
     if not settings.GOOGLE_API_KEY:
-        return "AI Explanations require a GOOGLE_API_KEY in the .env file."
+        return "AI Explanation requires GOOGLE_API_KEY in .env."
 
-    # Initialize the free Gemini 1.5 Flash model
-    llm = ChatGoogleGenerativeAI(model="gemini-3.8-flash", temperature=0.2)
+    prompt = (
+        f"Explain this security vulnerability clearly for a developer.\n"
+        f"File: {filepath}\n"
+        f"Severity: {severity}\n"
+        f"Finding: {finding_desc}\n\n"
+        f"Provide: 1) What the risk is, 2) How an attacker could exploit it, 3) How to fix it."
+    )
 
-    prompt = ChatPromptTemplate.from_messages([
-        ("system", """You are AUSPEX, an elite application security assistant. 
-        Explain the provided vulnerability to a developer in plain English. 
-        Do not use markdown headers. Structure your response exactly like this:
-        
-        **The Risk:** (Explain why this is dangerous in 2 sentences)
-        **The Fix:** (Give a specific, actionable remediation step)"""),
+    models_to_try = ["gemini-4-hydrogen",
+                     "gemini-3.5-flash-lite"]
+    last_error = ""
+    client = genai.Client(api_key=settings.GOOGLE_API_KEY)
 
-        ("user",
-         "File: {filepath}\nSeverity: {severity}\nFinding: {finding_desc}")
-    ])
+    for model_id in models_to_try:
+        try:
+            response = client.models.generate_content(
+                model=model_id,
+                contents=prompt,
+                config=types.GenerateContentConfig(temperature=0.2),
+            )
+            if response.text:
+                return response.text.strip()
+        except Exception as e:
+            last_error = str(e)
+            time.sleep(1)
 
-    chain = prompt | llm
-
-    try:
-        response = chain.invoke({
-            "filepath": filepath,
-            "severity": severity,
-            "finding_desc": finding_desc
-        })
-        return response.content
-    except Exception as e:
-        return f"AI Generation failed: {str(e)}"
+    return f"AI Generation failed after fallback attempts: {last_error}"
